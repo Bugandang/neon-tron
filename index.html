@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>NEON TRON — 2 Players</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+  }
+  #ui {
+    display: flex;
+    justify-content: space-between;
+    width: 800px;
+    margin-bottom: 12px;
+  }
+  .player-info {
+    font-size: 18px;
+    font-weight: bold;
+    letter-spacing: 2px;
+  }
+  .p1-color { color: #00ffff; text-shadow: 0 0 10px #00ffff, 0 0 20px #00ffff; }
+  .p2-color { color: #ff00ff; text-shadow: 0 0 10px #ff00ff, 0 0 20px #ff00ff; }
+  #canvas {
+    border: 2px solid #333;
+    box-shadow: 0 0 30px #0ff3, 0 0 60px #0ff1;
+    display: block;
+  }
+  #overlay {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,0.85);
+  }
+  #overlay h1 {
+    font-size: 52px;
+    letter-spacing: 8px;
+    margin-bottom: 16px;
+  }
+  #overlay .subtitle {
+    font-size: 18px;
+    color: #aaa;
+    margin-bottom: 32px;
+    letter-spacing: 3px;
+  }
+  #overlay .controls {
+    display: flex;
+    gap: 60px;
+    margin-bottom: 36px;
+  }
+  .ctrl-block { text-align: center; }
+  .ctrl-block h3 { font-size: 16px; margin-bottom: 10px; letter-spacing: 2px; }
+  .ctrl-block p { font-size: 13px; color: #888; line-height: 1.8; }
+  #overlay .start-btn {
+    font-family: 'Courier New', monospace;
+    font-size: 22px;
+    font-weight: bold;
+    letter-spacing: 4px;
+    padding: 14px 40px;
+    background: transparent;
+    border: 2px solid #0ff;
+    color: #0ff;
+    cursor: pointer;
+    text-shadow: 0 0 10px #0ff;
+    box-shadow: 0 0 20px #0ff5, inset 0 0 20px #0ff1;
+    transition: all 0.2s;
+  }
+  #overlay .start-btn:hover {
+    background: #0ff2;
+    box-shadow: 0 0 40px #0ff, inset 0 0 40px #0ff2;
+  }
+  #result-text {
+    font-size: 38px;
+    font-weight: bold;
+    letter-spacing: 6px;
+    margin-bottom: 10px;
+  }
+  #score-display {
+    font-size: 20px;
+    color: #888;
+    margin-bottom: 24px;
+    letter-spacing: 2px;
+  }
+</style>
+</head>
+<body>
+<div id="ui">
+  <div class="player-info p1-color">P1 ◀ WASD</div>
+  <div class="player-info" id="score" style="color:#fff;text-shadow:0 0 8px #fff">0 : 0</div>
+  <div class="player-info p2-color">СТРЕЛКИ ▶ P2</div>
+</div>
+<canvas id="canvas" width="800" height="600"></canvas>
+
+<div id="overlay">
+  <h1 style="color:#0ff;text-shadow:0 0 20px #0ff,0 0 40px #0ff">NEON TRON</h1>
+  <div class="subtitle">СВЕТОВЫЕ МОТОЦИКЛЫ · 2 ИГРОКА</div>
+  <div class="controls">
+    <div class="ctrl-block">
+      <h3 class="p1-color">ИГРОК 1</h3>
+      <p style="color:#0ff8">W — вверх<br>S — вниз<br>A — влево<br>D — вправо</p>
+    </div>
+    <div class="ctrl-block">
+      <h3 class="p2-color">ИГРОК 2</h3>
+      <p style="color:#f0f8">↑ — вверх<br>↓ — вниз<br>← — влево<br>→ — вправо</p>
+    </div>
+  </div>
+  <button class="start-btn" onclick="startGame()">НАЧАТЬ ИГРУ</button>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+
+const CELL = 10;
+const COLS = canvas.width / CELL;
+const ROWS = canvas.height / CELL;
+const SPEED = 90; // ms per step
+
+let score = [0, 0];
+let gameLoop = null;
+let grid = [];
+let p1, p2;
+let gameOver = false;
+
+function initGrid() {
+  grid = Array.from({length: ROWS}, () => new Array(COLS).fill(0));
+}
+
+function createPlayer(x, y, dx, dy, color, glowColor, id) {
+  return { x, y, dx, dy, color, glowColor, id, trail: [], alive: true, nextDx: dx, nextDy: dy };
+}
+
+function startGame() {
+  overlay.style.display = 'none';
+  initGrid();
+  p1 = createPlayer(Math.floor(COLS * 0.25), Math.floor(ROWS / 2), 1, 0, '#00ffff', '#00ffff', 1);
+  p2 = createPlayer(Math.floor(COLS * 0.75), Math.floor(ROWS / 2), -1, 0, '#ff00ff', '#ff00ff', 2);
+  gameOver = false;
+  if (gameLoop) clearInterval(gameLoop);
+  gameLoop = setInterval(step, SPEED);
+  draw();
+}
+
+function step() {
+  if (gameOver) return;
+
+  p1.dx = p1.nextDx; p1.dy = p1.nextDy;
+  p2.dx = p2.nextDx; p2.dy = p2.nextDy;
+
+  move(p1);
+  move(p2);
+
+  const p1Dead = !p1.alive;
+  const p2Dead = !p2.alive;
+
+  if (p1Dead || p2Dead) {
+    gameOver = true;
+    clearInterval(gameLoop);
+    if (p1Dead && p2Dead) { showResult('НИЧЬЯ!', null); }
+    else if (p2Dead) { score[0]++; showResult('ИГРОК 1 ПОБЕДИЛ!', 1); }
+    else { score[1]++; showResult('ИГРОК 2 ПОБЕДИЛ!', 2); }
+    updateScore();
+  }
+
+  draw();
+}
+
+function move(p) {
+  const nx = p.x + p.dx;
+  const ny = p.y + p.dy;
+
+  if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS || grid[ny][nx] !== 0) {
+    p.alive = false;
+    return;
+  }
+
+  p.trail.push({x: p.x, y: p.y});
+  grid[p.y][p.x] = p.id;
+  p.x = nx;
+  p.y = ny;
+}
+
+function draw() {
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Draw grid dots
+  ctx.fillStyle = '#111';
+  for (let r = 0; r < ROWS; r += 4) {
+    for (let c = 0; c < COLS; c += 4) {
+      ctx.fillRect(c * CELL + 4, r * CELL + 4, 2, 2);
+    }
+  }
+
+  // Draw trails from grid
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (grid[r][c] === 1) drawCell(c, r, '#00ffff', '#00ffff');
+      else if (grid[r][c] === 2) drawCell(c, r, '#ff00ff', '#ff00ff');
+    }
+  }
+
+  // Draw heads
+  if (p1 && p1.alive) drawHead(p1);
+  if (p2 && p2.alive) drawHead(p2);
+  if (p1 && !p1.alive && !gameOver) drawExplosion(p1);
+  if (p2 && !p2.alive && !gameOver) drawExplosion(p2);
+}
+
+function drawCell(col, row, color, glow) {
+  const x = col * CELL;
+  const y = row * CELL;
+  ctx.shadowColor = glow;
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = color;
+  ctx.fillRect(x + 1, y + 1, CELL - 2, CELL - 2);
+  ctx.shadowBlur = 0;
+}
+
+function drawHead(p) {
+  const x = p.x * CELL;
+  const y = p.y * CELL;
+  ctx.shadowColor = p.glowColor;
+  ctx.shadowBlur = 30;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(x, y, CELL, CELL);
+  ctx.shadowBlur = 0;
+}
+
+function drawExplosion(p) {
+  const x = p.x * CELL + CELL / 2;
+  const y = p.y * CELL + CELL / 2;
+  ctx.shadowColor = p.color;
+  ctx.shadowBlur = 60;
+  ctx.strokeStyle = p.color;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(x, y, 20, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+}
+
+function updateScore() {
+  document.getElementById('score').textContent = `${score[0]} : ${score[1]}`;
+}
+
+function showResult(text, winner) {
+  const h1 = overlay.querySelector('#result-text') || (() => {
+    const el = document.createElement('div');
+    el.id = 'result-text';
+    overlay.insertBefore(el, overlay.querySelector('.subtitle'));
+    return el;
+  })();
+
+  overlay.querySelector('h1').style.display = 'none';
+
+  const rt = document.getElementById('result-text') || document.createElement('div');
+  rt.id = 'result-text';
+  rt.textContent = text;
+  rt.style.color = winner === 1 ? '#00ffff' : winner === 2 ? '#ff00ff' : '#fff';
+  rt.style.textShadow = winner === 1
+    ? '0 0 20px #00ffff, 0 0 40px #00ffff'
+    : winner === 2
+    ? '0 0 20px #ff00ff, 0 0 40px #ff00ff'
+    : '0 0 20px #fff';
+
+  const sd = document.getElementById('score-display') || (() => {
+    const el = document.createElement('div');
+    el.id = 'score-display';
+    return el;
+  })();
+  sd.textContent = `СЧЁТ: ${score[0]} : ${score[1]}`;
+
+  const sub = overlay.querySelector('.subtitle');
+  const ctrl = overlay.querySelector('.controls');
+  const btn = overlay.querySelector('.start-btn');
+  btn.textContent = 'ИГРАТЬ СНОВА';
+
+  if (!document.getElementById('result-text')) overlay.insertBefore(rt, sub);
+  if (!document.getElementById('score-display')) overlay.insertBefore(sd, ctrl);
+
+  overlay.style.display = 'flex';
+}
+
+// Key controls
+const keys = {};
+document.addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if (!p1 || !p2) return;
+
+  // Prevent reverse direction
+  switch(e.key) {
+    case 'w': case 'W': if (p1.dy !== 1)  { p1.nextDx = 0;  p1.nextDy = -1; } break;
+    case 's': case 'S': if (p1.dy !== -1) { p1.nextDx = 0;  p1.nextDy = 1;  } break;
+    case 'a': case 'A': if (p1.dx !== 1)  { p1.nextDx = -1; p1.nextDy = 0;  } break;
+    case 'd': case 'D': if (p1.dx !== -1) { p1.nextDx = 1;  p1.nextDy = 0;  } break;
+
+    case 'ArrowUp':    e.preventDefault(); if (p2.dy !== 1)  { p2.nextDx = 0;  p2.nextDy = -1; } break;
+    case 'ArrowDown':  e.preventDefault(); if (p2.dy !== -1) { p2.nextDx = 0;  p2.nextDy = 1;  } break;
+    case 'ArrowLeft':  e.preventDefault(); if (p2.dx !== 1)  { p2.nextDx = -1; p2.nextDy = 0;  } break;
+    case 'ArrowRight': e.preventDefault(); if (p2.dx !== -1) { p2.nextDx = 1;  p2.nextDy = 0;  } break;
+  }
+});
+
+// Initial draw
+ctx.fillStyle = '#000';
+ctx.fillRect(0, 0, canvas.width, canvas.height);
+</script>
+</body>
+</html>
